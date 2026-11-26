@@ -1,17 +1,21 @@
 """
-Object Counting Challenge: leaderboard and submissions (Streamlit Community Cloud).
+Bridge Inspection Challenge (Machine Learning and Data Analysis 2026/27): leaderboard and submissions
+(Streamlit Community Cloud).
 
     streamlit run streamlit_app.py
 
-The settings (HF_TOKEN, DATASET_REPO, RANK_BY, ...) come from the secrets of the app (Settings -> Secrets on
-Streamlit Community Cloud, or .streamlit/secrets.toml locally) or from environment variables: see leaderboard.py.
+The settings (HF_TOKEN, DATASET_REPO, MAX_SUBMISSIONS_PER_DAY, ...) come from the secrets of the app (Settings ->
+Secrets on Streamlit Community Cloud, or .streamlit/secrets.toml locally) or from environment variables: see
+leaderboard.py. DATASET_URL and BRIEF_URL, optional, are the links of the students' ZIP and of the brief.
 """
+import html
+import math
 import os
 from pathlib import Path
 
 import streamlit as st
 
-st.set_page_config(page_title="Object Counting Challenge", page_icon="🔢", layout="wide")
+st.set_page_config(page_title="Bridge Inspection Challenge", page_icon="🌉", layout="wide")
 
 # root-level secrets -> environment variables, read by leaderboard.py when it is imported
 try:
@@ -24,226 +28,308 @@ except Exception:  # no secrets file: environment variables or defaults
 import leaderboard as lb  # noqa: E402  (after the secrets)
 
 APP_DIR = Path(__file__).parent
-EXAMPLES_IMAGE = APP_DIR / "assets" / "examples.jpg"
+THUMBNAILS_IMAGE = APP_DIR / "assets" / "thumbnails.png"
 DATASET_URL = os.environ.get(
     "DATASET_URL",
-    "https://unipg-my.sharepoint.com/:u:/g/personal/alberto_dionigi_unipg_it/"
-    "IQD_OsjIcN88RZ87OBJ9nRnRAZBsfOoM8-OntKEQzFSdB1E?e=6iLbnx")
-COURSE = "Deep Learning and Robot Perception (Laboratory) · University of Perugia"
+    "https://huggingface.co/datasets/dionigi95/ml2026-bridge-inspection-challenge/resolve/main/data.zip?download=true",
+).strip()
+BRIEF_URL = os.environ.get("BRIEF_URL", "").strip()
+COURSE = "Machine Learning and Data Analysis · Course challenge 2026/27"
 
 
 @st.cache_resource(show_spinner="Loading the leaderboard…")
 def get_board():
-    """One shared state for every visitor: ground truth, submissions and teams, loaded from the dataset"""
+    """One shared state for every visitor: labels, submissions and participants, loaded from the dataset"""
     return lb.Leaderboard()
 
 
 board = get_board()
 
 # --------------------------------------------------------------------------- style
+# colours of the challenge page on the website: blue #1F5F8B -> #3A8DBF, orange #E67E22, cards #F1F6FA / #C8D9E6
 
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap');
-.block-container {max-width: 1220px; padding-top: 3.6rem;}
-[data-testid="stMarkdownContainer"] h2 {font-size: 1.55rem; margin-top: 0.6rem;}
-[data-testid="stMarkdownContainer"] h4 {font-size: 1.15rem;}
-h1, h2, h3, h4, .hero, .chip, .badge {font-family: 'Work Sans', sans-serif !important;}
-.hero {background: linear-gradient(135deg, #27348B 0%, #3D4DA6 60%, #4A5BB5 100%);
-       border-radius: 18px; padding: 28px 34px 22px; margin-bottom: 18px;}
+.block-container {max-width: 1220px; padding-top: 2.4rem;}
+[data-testid="stMarkdownContainer"] h2 {font-size: 1.45rem; margin-top: 0.8rem; color: #1F5F8B;}
+[data-testid="stMarkdownContainer"] h4 {font-size: 1.1rem; color: #1F5F8B;}
+h1, h2, h3, h4, .hero, .chip, .badge, .tile-value {font-family: 'Work Sans', sans-serif !important;}
+.hero {background: linear-gradient(135deg, #1F5F8B 0%, #3A8DBF 100%);
+       border-radius: 16px; padding: 22px 30px 18px; margin-bottom: 14px;}
 .hero, .hero * {color: #fff !important;}
-.hero h1 {font-size: 2.3rem; font-weight: 700; margin: 2px 0 8px; padding: 0; letter-spacing: -0.5px;}
-.hero-course {text-transform: uppercase; letter-spacing: 1.5px; font-size: 0.78rem; opacity: 0.8;}
-.hero-tagline {font-size: 1.08rem; opacity: 0.92; max-width: 820px; margin: 0 0 16px;}
+.hero h1 {font-size: 2.1rem; font-weight: 700; margin: 2px 0 6px; padding: 0; letter-spacing: -0.5px;}
+.hero-course {text-transform: uppercase; letter-spacing: 1.5px; font-size: 0.78rem; opacity: 0.85;}
+.hero-tagline {font-size: 1.03rem; opacity: 0.95; max-width: 860px; margin: 0 0 14px; line-height: 1.5;}
 .chips {display: flex; flex-wrap: wrap; gap: 8px;}
-.chip {background: rgba(255,255,255,0.13); border: 1px solid rgba(255,255,255,0.28); border-radius: 999px;
-       padding: 5px 13px; font-size: 0.88rem; white-space: nowrap;}
-.status {margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px;}
-.badge {border-radius: 8px; padding: 5px 12px; font-size: 0.88rem; font-weight: 600;
-        background: rgba(255,255,255,0.15);}
-.badge-open {background: #1E9E5A !important;}
-.badge-closed {background: #C0392B !important;}
-.examples img {width: 100%; border-radius: 14px; display: block; margin-bottom: 8px;}
-.footer {text-align: center; opacity: 0.6; font-size: 0.85rem; margin-top: 28px;}
+.chip {background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.32); border-radius: 999px;
+       padding: 4px 12px; font-size: 0.86rem; white-space: nowrap;}
+.badge {display: inline-block; margin-top: 14px; border-radius: 8px; padding: 5px 12px; font-size: 0.86rem;
+        font-weight: 600; background: #1E9E5A;}
+.tiles {display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 14px;}
+.tile {flex: 1 1 130px; background: #F1F6FA; border: 1px solid #C8D9E6; border-radius: 12px; padding: 10px 16px;}
+.tile-label {font-size: 0.8rem; color: #5F6678; text-transform: uppercase; letter-spacing: 0.8px;}
+.tile-value {font-size: 1.45rem; font-weight: 700; color: #1F5F8B;}
+.lb-wrap {max-height: 760px; overflow: auto; border: 1px solid #C8D9E6; border-radius: 12px;}
+table.lb {width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.95rem; margin: 0;}
+table.lb th {position: sticky; top: 0; z-index: 1; background: #1F5F8B; color: #fff; font-weight: 600;
+             text-align: left; padding: 10px 12px; white-space: nowrap; border: none;}
+table.lb td {padding: 8px 12px; border: none; border-top: 1px solid #E3ECF3; white-space: nowrap;}
+table.lb th.num, table.lb td.num {text-align: right; font-variant-numeric: tabular-nums;}
+table.lb td.name {white-space: normal; font-weight: 600; color: #1D2433;}
+table.lb td.cost {font-weight: 700; color: #1F5F8B;}
+table.lb tr:nth-child(even) td {background: #F7FAFC;}
+table.lb tr.ref td {background: #F1F2F4; color: #8A93A6; font-style: italic; font-weight: 400;}
+table.lb tr.ref td.cost, table.lb tr.ref td.name {color: #8A93A6; font-weight: 600;}
+.lb-note {font-size: 0.85rem; color: #5F6678; margin-top: 6px;}
+.card {background: #F1F6FA; border: 1px solid #C8D9E6; border-radius: 12px; padding: 4px 18px 8px;}
+.thumbs img {width: 100%; border-radius: 8px; display: block;}
+.footer {text-align: center; color: #5F6678; font-size: 0.85rem; margin-top: 28px;}
+button[data-testid^="stBaseButton-primary"], a[data-testid="stBaseLinkButton-primary"]
+  {background: #E67E22; border-color: #E67E22; color: #fff;}
+button[data-testid^="stBaseButton-primary"]:hover, a[data-testid="stBaseLinkButton-primary"]:hover
+  {background: #CF6D16; border-color: #CF6D16; color: #fff;}
+@media (max-width: 640px) {
+  .hero {padding: 18px 18px 14px;}
+  .hero h1 {font-size: 1.7rem;}
+  .chip {white-space: normal;}
+}
 </style>
 """, unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- header
 
-
-def status_html():
-    if lb.DEADLINE is None:
-        return '<span class="badge badge-open">● Submissions open</span>'
-    if lb.now() > lb.DEADLINE:
-        return '<span class="badge badge-closed">● Challenge closed</span>'
-    left = lb.DEADLINE - lb.now()
-    days, hours = left.days, left.seconds // 3600
-    remaining = f"{days} day{'s' if days != 1 else ''} {hours} h left" if days else f"{hours} h left"
-    return (f'<span class="badge badge-open">● Open until {lb.DEADLINE:%d %b %Y, %H:%M} (Rome)</span>'
-            f'<span class="badge">{remaining}</span>')
-
-
 st.markdown(f"""
 <div class="hero">
   <div class="hero-course">{COURSE}</div>
-  <h1>{lb.TITLE}</h1>
-  <p class="hero-tagline">How many objects are in the image? Train a network on synthetic scenes rendered with Unreal
-  Engine 5 and predict one number per test image.</p>
+  <h1>{html.escape(lb.TITLE)}</h1>
+  <p class="hero-tagline">Which bridge elements should we inspect? For every element photographed in the 2026 drone
+  campaign, predict the probability of a severe defect and decide whether to send it to a detailed inspection: you
+  are scored on the cost of your decisions.</p>
   <div class="chips">
-    <span class="chip">🖼️ 12,000 images · 512×512</span>
-    <span class="chip">🔷 4 classes: cube, cylinder, cone, sphere</span>
-    <span class="chip">🔢 0 – 15 objects per image</span>
-    <span class="chip">📏 Ranked by {lb.RANK_NAME} ({lb.RANK_DIRECTION})</span>
-    <span class="chip">📤 {lb.MAX_PER_DAY} submissions per day</span>
+    <span class="chip">🌉 {board.size:,} test elements · campaign 2026</span>
+    <span class="chip">💶 Ranked by cost per element (lower is better)</span>
+    <span class="chip">🕒 Your last valid submission counts</span>
+    <span class="chip">📤 Up to {lb.MAX_PER_DAY} submissions per day</span>
   </div>
-  <div class="status">{status_html()}</div>
+  <span class="badge">● Submissions open · the challenge does not close</span>
 </div>
 """, unsafe_allow_html=True)
 
+# --------------------------------------------------------------------------- helpers
+
+
+def fmt(value, pattern, missing="–"):
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return missing
+    return pattern.format(value)
+
+
+MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+
+
+def board_html(table):
+    head = ("<tr><th>Rank</th><th>Name</th><th class='num'>Cost (€/element)</th><th class='num'>AUC</th>"
+            "<th class='num'>F1</th><th class='num'>Inspected (%)</th><th class='num'>Submissions</th>"
+            "<th>Last submission</th></tr>")
+    rows = []
+    for r in table.itertuples(index=False):
+        if r.reference:
+            rank, subs, last = "", "", "reference"
+        else:
+            rank = f"{MEDALS.get(int(r.rank), '')} {int(r.rank)}".strip()
+            subs, last = str(int(r.submissions)), f"{r.last:%d %b %Y, %H:%M}"
+        rows.append(
+            f"<tr class='{'ref' if r.reference else ''}'><td>{rank}</td>"
+            f"<td class='name'>{html.escape(r.name)}</td>"
+            f"<td class='num cost'>{fmt(r.cost, '€{:,.0f}')}</td>"
+            f"<td class='num'>{fmt(r.auc, '{:.3f}')}</td>"
+            f"<td class='num'>{fmt(r.f1, '{:.3f}')}</td>"
+            f"<td class='num'>{fmt(r.inspected * 100, '{:.1f}')}</td>"
+            f"<td class='num'>{subs}</td><td>{last}</td></tr>")
+    # a single line: indented HTML would be read as a Markdown code block
+    return f"<div class='lb-wrap'><table class='lb'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div>"
+
+
+def tiles(items):
+    return "<div class='tiles'>" + "".join(
+        f"<div class='tile'><div class='tile-label'>{k}</div><div class='tile-value'>{v}</div></div>"
+        for k, v in items) + "</div>"
+
+
+def summary_tiles(table, stats):
+    people = table[~table["reference"]]
+    best = fmt(people["cost"].min(), "€{:,.0f}") if len(people) else "–"
+    return tiles([("Participants", f"{stats['participants']:,}"), ("Valid submissions", f"{stats['submissions']:,}"),
+                  ("Best cost per element", best), ("Inspect everything", fmt(lb.C_INSP, "€{:,.0f}"))])
+
+
 # --------------------------------------------------------------------------- texts
 
-scope = "the public part of the test set" if board.has_private else "the test set"
-
-rules = [
-    f"The leaderboard is ranked by **{lb.RANK_NAME}** ({lb.RANK_DIRECTION}) and shows the **best submission** of "
-    "each team; on equal scores, the team that got there first is ahead.",
-    f"Each team can submit at most **{lb.MAX_PER_DAY}** files per day; the counter resets at midnight "
-    "(Italian time). Rejected files are not counted.",
-    "**Accuracy** is the share of images whose prediction, rounded to the nearest integer, equals the true count.",
-]
-if board.has_private:
-    rules.append(f"During the challenge the score is computed on about **{board.public_share * 100:.0f}%** of the "
-                 "test images; the **final ranking** uses the other images, so do not overfit the public "
-                 "leaderboard.")
-if lb.DEADLINE:
-    rules.append(f"Submissions close on **{lb.DEADLINE:%d %B %Y at %H:%M}** (Italian time).")
+ref = {r["name"]: r for r in board.references}
+NOTHING_COST = ref["Inspect nothing"]["cost"]
 
 FORMAT_HELP = f"""
 #### 📄 File format
-A CSV with the header `{lb.ID_COL},{lb.PRED_COL}` and **one row per test image** ({board.size:,} rows, any
-order). `{lb.ID_COL}` is the name of the image in `test/images/`; `{lb.PRED_COL}` is your prediction, integer or
-decimal.
+A CSV with the header `record_id,p_severe,inspect` and **one row per test record** ({board.size:,} rows, any
+order), as in `data/sample_submission.csv`:
 
 ```
-{lb.ID_COL},{lb.PRED_COL}
-000000.png,8
-000001.png,3.4
-000002.png,0
+record_id,p_severe,inspect
+R520075,0.052,0
+R715068,0.31,1
 ```
-Files saved by Excel with `;` and a decimal comma are accepted too.
+- `record_id`: as in `data/inspections_test.csv`
+- `p_severe`: your probability of a severe defect, between 0 and 1
+- `inspect`: your decision, 1 = send to detailed inspection, 0 = do not
+
+Check it first with `python check_submission.py my_submission.csv data/inspections_test.csv`: the app applies
+the same checks. Files saved by Excel with `;` and a decimal comma are accepted too.
 """
 
-RANK_TIP = {
-    "RMSE": "Since the ranking uses RMSE, **do not round** your predictions: rounding usually *increases* the RMSE.",
-    "MAE": "Since the ranking uses MAE, rounding your predictions to integers usually *helps*.",
-    "ACCURACY": "Accuracy only looks at the rounded predictions: getting the integer right is all that counts.",
-}[lb.RANK_BY]
+RULES = [
+    "At your **first submission** choose the name shown on the leaderboard and a **personal code**: you need the "
+    "code for every later submission. One name per student; do not share your code.",
+    "Every valid submission is scored at once on **all the test records** and appears on the leaderboard.",
+    "The leaderboard shows your **last valid submission**, not your best one. Ranking: cost per element, lower is "
+    "better; equal costs are ranked by the time of submission, earlier first.",
+    f"Up to **{lb.MAX_PER_DAY}** submissions per day; the counter resets at midnight (Italian time). Rejected "
+    "files are not counted. The challenge does not close.",
+    "The project is **individual**. Use only the models seen during the course; no external data and no manual "
+    "labelling of the test records.",
+]
 
 CHALLENGE_TEXT = f"""
 ## 🎯 The task
-Count the objects in an image. The input is an RGB image of **512 × 512** pixels; the output is **one number**,
-the total count of objects. The objects are **cubes, cylinders, cones and spheres** lying on a floor: every object
-counts once, whatever its class.
+The road agency of the (fictional) Province of Valmira surveys its bridges by drone every year. Between 2021 and
+2025 every element photographed was also given a **detailed inspection**, which establishes whether it has a
+**severe defect**. From 2026 the agency must choose which elements to inspect.
 
-## 🗂️ The dataset
-[**Download the dataset**]({DATASET_URL}) (ZIP, 4.2 GB): `train/`, `val/`, `test/images/` and the PyTorch loader
-`counting_dataset.py`.
+For every element of the **2026 campaign** (`data/inspections_test.csv`, {board.size:,} records):
+1. estimate the probability that its detailed inspection would find a severe defect (column `p_severe`);
+2. decide whether to send it to detailed inspection (`inspect` = 1) or not (0).
 
-Synthetic images rendered with **Unreal Engine 5**. Every image is a new random scene (*domain randomization*):
-number, class, position, size and orientation of the objects, **39 materials** on objects and floor, sun, sky and
-camera all change from image to image. The class of an object is its **shape**, not its material.
+You may use everything the agency knows **at the moment of the prediction**: the bridge register, the earlier
+campaigns with their outcomes, and what was recorded in the current campaign up to the upload. Establishing which
+columns satisfy this condition is part of the task.
 
-| Split | `shadows` | `no_shadows` | You get |
-|---|---|---|---|
-| **train** | 4,000 | 4,000 | images + all labels |
-| **val** | 1,000 | 1,000 | images + all labels |
-| **test** | 1,000 | 1,000 | images only, the two variants mixed in one folder |
+## 🗂️ The data
+| File | Content |
+|---|---|
+| `data/bridges.csv` | the register: one row per bridge (about 340) |
+| `data/inspections_train.csv` | one row per element and campaign, 2021–2025 (8,556 records), with the outcome `severe_defect` |
+| `data/inspections_test.csv` | the 2026 campaign, same columns, without outcome: what you predict |
+| `data/images/` | thumbnails, PNG, 64 × 64 grey levels, referenced by the column `image_file` |
+| `data/sample_submission.csv` | the format of your submission |
 
-Half of the images have objects that **cast shadows**, half do not: two different sets of scenes, in separate
-folders. You choose which ones to train on; the test set contains both.
+`dataset_description.pdf` describes every column: meaning, unit, source and **when** it is recorded. The tables are
+exported as they are from the agency's systems: nothing has been cleaned for you, and not every column is what it
+looks like.
 
-## 🏷️ Ground truth (train and val)
-| Label | File | Content |
+## 💶 The score
+Every test element costs something, depending on your decision and on what the detailed inspection would find:
+
+| | severe defect ($y_i = 1$) | no severe defect ($y_i = 0$) |
 |---|---|---|
-| Count | `counting.json`, `counting.csv` | total count and count per class |
-| Bounding boxes | `detection.json` (COCO) | one box per object, `[x, y, width, height]` |
-| Instance masks | `masks/NNNNNN.png` | red channel = class id, green channel = instance id |
+| **inspect** ($d_i = 1$) | €2,500 | €2,500 |
+| **do not inspect** ($d_i = 0$) | €25,000 | €0 |
 
-An object is **counted when at least 50 of its pixels are visible**: objects almost completely hidden behind
-others are in `detection.json` with `iscrowd = 1` but are not counted. About **6%** of the images are empty: the
-right answer is 0.
-
-**Only the count is evaluated**, but you can use any label for training: regress the count directly, detect and
-then count, or segment and then count. `counting_dataset.py` loads any combination of count, boxes and masks in
-PyTorch.
-
-## 📏 Evaluation
-For the {board.size:,} test images, with $c_i$ the true count and $\\hat c_i$ your prediction:
+Your score is the average over the $N$ test elements, in euro per element, and **lower is better**:
 """
 
-# rendered with st.latex between the two parts of the text
-EVALUATION_FORMULA = (r"\mathrm{RMSE} = \sqrt{\frac{1}{N}\sum_i (\hat c_i - c_i)^2} \qquad"
-                      r"\mathrm{MAE} = \frac{1}{N}\sum_i |\hat c_i - c_i|")
+COST_FORMULA = r"\mathrm{cost} = \frac{1}{N}\sum_{i=1}^{N}\Big[\,2500\,d_i + 25000\,(1-d_i)\,y_i\Big]"
 
 CHALLENGE_TEXT_END = f"""
-The leaderboard shows RMSE, MAE and accuracy and is **ranked by {lb.RANK_NAME}** ({lb.RANK_DIRECTION}). {RANK_TIP}
+Only the column `inspect` enters the cost. On the test set, inspecting everything costs
+**€{lb.C_INSP:,.0f}** per element and inspecting nothing **€{NOTHING_COST:,.0f}**: both are on the leaderboard as
+grey reference rows. The leaderboard also shows two numbers that **do not change the ranking**:
+- the **AUC** of `p_severe`: the probability that an element with a severe defect gets a higher `p_severe` than one
+  without; 0.5 is chance, 1 is a perfect ranking;
+- the **F1 score** of `inspect`: $F_1 = 2\\cdot\\text{{precision}}\\cdot\\text{{recall}} / (\\text{{precision}} +
+  \\text{{recall}})$, with precision the share of inspected elements that have a severe defect and recall the share
+  of elements with a severe defect that you inspect.
 
-## 💡 Tips
-- Use **val** to choose your model and its hyper-parameters: the leaderboard is not a validation set.
-- Check your CSV before submitting: one row per test image, names exactly as in `test/images/`.
-- Look at the per-variant results on val: does a model trained without shadows still work with them?
+## 🧭 The test set is not a development set
+Every score you see tells you something about the outcomes of the test set, and choosing among many submissions by
+their score makes it optimistic, exactly like choosing a model on the test set. This is why the leaderboard shows
+your **last** valid submission, not your best one. Your internal estimate and your leaderboard score may disagree:
+different bridges, a different year, and about two thousand records cannot separate costs that differ by a hundred
+euros. Be ready to explain what you expect, and why.
+
+## 🎓 The exam
+There is nothing to hand in. **Submit at least once** before your exam; at the exam, **bring your code** (notebook
+or scripts) and tell us the name you used on the leaderboard: we discuss your code, with questions on the models you
+used.
+
+## 📋 Rules
+- The project is **individual**.
+- Use only the **models seen during the course**: linear and logistic regression with regularisation, K-NN, LDA and
+  naive Bayes, trees, random forests and boosting, SVMs, PCA and clustering, fully connected neural networks.
+- No external data, and no manual labelling of the test records.
+- One name and one personal code per student on the leaderboard.
 """
-
-NUMBER_COLUMNS = {
-    "RMSE": st.column_config.NumberColumn(format="%.4f"),
-    "MAE": st.column_config.NumberColumn(format="%.4f"),
-    "Accuracy (%)": st.column_config.NumberColumn(format="%.2f"),
-}
 
 # --------------------------------------------------------------------------- tabs
 
 tab_board, tab_submit, tab_info = st.tabs(["🏆 Leaderboard", "📤 Submit", "📖 Challenge"])
 
 with tab_board:
-    st.caption(f"Best submission of each team on {scope}, ranked by **{lb.RANK_NAME}** ({lb.RANK_DIRECTION}).")
-    if lb.SHOW_PRIVATE and board.has_private:
-        st.markdown("#### 🏁 Final leaderboard (private test)")
-        st.dataframe(board.table("priv"), hide_index=True, width="stretch", column_config=NUMBER_COLUMNS)
-        st.markdown("#### Leaderboard during the challenge (public test)")
-    table = board.table("pub")
-    if table.empty:
-        st.info("No submissions yet: be the first team on the leaderboard!")
-    else:
-        st.dataframe(table, hide_index=True, width="stretch", column_config=NUMBER_COLUMNS)
+    table = board.table()
+    st.markdown(summary_tiles(table, board.stats()), unsafe_allow_html=True)
+    if table["reference"].all():
+        st.info("No submissions yet: be the first on the leaderboard!")
+    st.markdown(board_html(table), unsafe_allow_html=True)
+    st.markdown(
+        f"<div class='lb-note'>Last valid submission of every participant, scored on all the {board.size:,} test "
+        "records and ranked by cost per element (lower is better); equal costs by time of submission. AUC and F1 "
+        "are shown but do not change the ranking. Grey rows: reference strategies, without rank.</div>",
+        unsafe_allow_html=True)
     st.button("🔄 Refresh leaderboard")  # any interaction reruns the page with the latest submissions
 
 with tab_submit:
     left, right = st.columns([5, 4], gap="large")
     with left:
         with st.form("submission", clear_on_submit=False, border=True):
-            team_name = st.text_input("Team name", max_chars=40, placeholder="e.g. The Counters")
-            team_code = st.text_input("Team code", type="password",
-                                      help="On your first submission choose a code: you will need it for every "
-                                           "next submission of your team.")
+            name = st.text_input("Name on the leaderboard", max_chars=40, placeholder="e.g. Ada L.")
+            code = st.text_input("Personal code", type="password",
+                                 help="On your first submission choose a code (at least 4 characters): you will "
+                                      "need it for every later submission with the same name.")
             uploaded = st.file_uploader("Predictions (CSV)", type=["csv"])
             sent = st.form_submit_button("Submit predictions", type="primary", width="stretch")
         if sent:
-            with st.spinner("Scoring and saving your submission…"):
-                status, message = board.submit(team_name, team_code, uploaded.name if uploaded else None,
-                                               uploaded.getvalue() if uploaded else None)
-            {"accepted": st.success, "rejected": st.error, "error": st.warning}[status](message)
+            with st.spinner("Checking, scoring and saving your submission…"):
+                status, message, result = board.submit(name, code, uploaded.name if uploaded else None,
+                                                       uploaded.getvalue() if uploaded else None)
+            if status == "accepted":
+                st.success(message)
+                st.markdown(tiles([("Cost per element", f"€{result['cost']:,.0f}"),
+                                   ("AUC", fmt(result["auc"], "{:.3f}")), ("F1", fmt(result["f1"], "{:.3f}")),
+                                   ("Inspected", f"{result['inspected'] * 100:.1f}%")]), unsafe_allow_html=True)
+                note = (f"Rank **{result['rank']}** of {result['of']} · submissions left today: "
+                        f"**{result['left']}** of {lb.MAX_PER_DAY}.")
+                if result["new"]:
+                    note += "  \n🔑 Name registered: keep your personal code, you need it for every next submission."
+                st.markdown(note)
+            else:
+                (st.error if status == "rejected" else st.warning)(message)
     with right:
         with st.container(border=True):
             st.markdown(FORMAT_HELP)
-            st.markdown("#### 📋 Rules\n" + "\n".join(f"- {rule}" for rule in rules))
+            st.markdown("#### 📋 Rules\n" + "\n".join(f"- {rule}" for rule in RULES))
 
 with tab_info:
-    st.link_button("⬇ Download the dataset (ZIP, 4.2 GB)", DATASET_URL, type="primary")
-    if EXAMPLES_IMAGE.exists():
-        st.image(str(EXAMPLES_IMAGE), width="stretch",
-                 caption="Four validation images and their counts")
+    links = [(label, url) for label, url in [("⬇ Download the dataset (ZIP, 26 MB)", DATASET_URL),
+                                             ("📄 Challenge brief (PDF)", BRIEF_URL)] if url]
+    if links:
+        cols = st.columns(len(links) + 2)
+        for col, (label, url) in zip(cols, links):
+            col.link_button(label, url, type="primary" if label.startswith("⬇") else "secondary", width="stretch")
+    if THUMBNAILS_IMAGE.exists():
+        st.image(str(THUMBNAILS_IMAGE), width="stretch",
+                 caption="Thumbnails from the training campaigns, with the outcome of the detailed inspection: the "
+                         "critical zone of an element, about 0.8 m × 0.8 m.")
     st.markdown(CHALLENGE_TEXT)
-    st.latex(EVALUATION_FORMULA)
+    st.latex(COST_FORMULA)
     st.markdown(CHALLENGE_TEXT_END)
 
-st.markdown(f'<div class="footer">{COURSE} · ISARLab</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="footer">{COURSE} · University of Perugia</div>', unsafe_allow_html=True)

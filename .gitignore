@@ -1,8 +1,10 @@
-# never in the repository: the ground truth, the submissions and the secrets
+# never in the repository: the labels, the submissions and the secrets
 local_data/
 .streamlit/secrets.toml
+labels_for_app.csv
 ground_truth.csv
 submissions.csv
+participants.json
 teams.json
 submissions/
 __pycache__/
